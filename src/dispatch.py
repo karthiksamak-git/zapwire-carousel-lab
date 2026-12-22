@@ -157,9 +157,12 @@ def publish_instagram_carousel(slide_urls: list[str], caption: str) -> dict:
     }
 
 
-def _get_x_oauth2_token() -> str | None:
-    """Return a usable X OAuth 2.0 user access token (auto-refreshes if refresh token + client creds exist)."""
+def _get_x_oauth2_token(force_refresh: bool = False) -> str | None:
+    """Return X OAuth 2.0 user access token; only rotate refresh token when force_refresh=True."""
     access_token = os.getenv("X_OAUTH2_ACCESS_TOKEN", "").strip()
+    if access_token and not force_refresh:
+        return access_token
+
     refresh_token = os.getenv("X_OAUTH2_REFRESH_TOKEN", "").strip()
     client_id = os.getenv("X_CLIENT_ID", "").strip()
     client_secret = os.getenv("X_CLIENT_SECRET", "").strip()
@@ -179,21 +182,44 @@ def _get_x_oauth2_token() -> str | None:
                 timeout=15,
             )
             if resp.status_code == 200:
-                new_tok = resp.json().get("access_token")
+                data = resp.json()
+                new_tok = data.get("access_token")
+                new_ref = data.get("refresh_token")
+                if new_tok:
+                    os.environ["X_OAUTH2_ACCESS_TOKEN"] = new_tok
+                if new_ref:
+                    os.environ["X_OAUTH2_REFRESH_TOKEN"] = new_ref
+                # Persist rotated tokens to local .env when present
+                env_path = ROOT / ".env"
+                if env_path.exists() and (new_tok or new_ref):
+                    updated = []
+                    for line in env_path.read_text(encoding="utf-8").splitlines():
+                        if new_tok and line.startswith("X_OAUTH2_ACCESS_TOKEN="):
+                            updated.append(f"X_OAUTH2_ACCESS_TOKEN={new_tok}")
+                        elif new_ref and line.startswith("X_OAUTH2_REFRESH_TOKEN="):
+                            updated.append(f"X_OAUTH2_REFRESH_TOKEN={new_ref}")
+                        else:
+                            updated.append(line)
+                    env_path.write_text("\n".join(updated) + "\n", encoding="utf-8")
                 if new_tok:
                     return new_tok
         except Exception as exc:
-            print(f"[WARN] X OAuth 2.0 refresh failed, trying static token: {exc}")
+            print(f"[WARN] X OAuth 2.0 refresh failed: {exc}")
 
     return access_token or None
 
 
 def publish_x_post(lead_text: str, reply_text: str | None = None, lead_media_url: str | None = None) -> dict:
     """Publish a breaking tweet (+ optional summary reply) via X API v2 (OAuth 2.0 or OAuth 1.0a)."""
-    oauth2_tok = _get_x_oauth2_token()
+    oauth2_tok = _get_x_oauth2_token(force_refresh=False)
     if oauth2_tok:
         headers = {"Authorization": f"Bearer {oauth2_tok}", "Content-Type": "application/json"}
         resp = _request_with_backoff("POST", "https://api.x.com/2/tweets", headers=headers, json={"text": lead_text[:280]})
+        if resp.status_code == 401:
+            refreshed = _get_x_oauth2_token(force_refresh=True)
+            if refreshed and refreshed != oauth2_tok:
+                headers = {"Authorization": f"Bearer {refreshed}", "Content-Type": "application/json"}
+                resp = _request_with_backoff("POST", "https://api.x.com/2/tweets", headers=headers, json={"text": lead_text[:280]})
         if resp.status_code >= 400:
             raise RuntimeError(f"X OAuth2 tweet failed ({resp.status_code}): {resp.text}")
         post_id = (resp.json().get("data") or {}).get("id")
