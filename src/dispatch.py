@@ -157,8 +157,62 @@ def publish_instagram_carousel(slide_urls: list[str], caption: str) -> dict:
     }
 
 
+def _get_x_oauth2_token() -> str | None:
+    """Return a usable X OAuth 2.0 user access token (auto-refreshes if refresh token + client creds exist)."""
+    access_token = os.getenv("X_OAUTH2_ACCESS_TOKEN", "").strip()
+    refresh_token = os.getenv("X_OAUTH2_REFRESH_TOKEN", "").strip()
+    client_id = os.getenv("X_CLIENT_ID", "").strip()
+    client_secret = os.getenv("X_CLIENT_SECRET", "").strip()
+
+    if refresh_token and client_id:
+        try:
+            auth = (client_id, client_secret) if client_secret else None
+            resp = requests.post(
+                "https://api.x.com/2/oauth2/token",
+                auth=auth,
+                data={
+                    "grant_type": "refresh_token",
+                    "refresh_token": refresh_token,
+                    "client_id": client_id,
+                },
+                headers={"Content-Type": "application/x-www-form-urlencoded"},
+                timeout=15,
+            )
+            if resp.status_code == 200:
+                new_tok = resp.json().get("access_token")
+                if new_tok:
+                    return new_tok
+        except Exception as exc:
+            print(f"[WARN] X OAuth 2.0 refresh failed, trying static token: {exc}")
+
+    return access_token or None
+
+
 def publish_x_post(lead_text: str, reply_text: str | None = None, lead_media_url: str | None = None) -> dict:
-    """Publish a breaking tweet (plus optional Slide 1 image and summary reply) via X API v2 + OAuth 1.0a."""
+    """Publish a breaking tweet (+ optional summary reply) via X API v2 (OAuth 2.0 or OAuth 1.0a)."""
+    oauth2_tok = _get_x_oauth2_token()
+    if oauth2_tok:
+        headers = {"Authorization": f"Bearer {oauth2_tok}", "Content-Type": "application/json"}
+        resp = _request_with_backoff("POST", "https://api.x.com/2/tweets", headers=headers, json={"text": lead_text[:280]})
+        if resp.status_code >= 400:
+            raise RuntimeError(f"X OAuth2 tweet failed ({resp.status_code}): {resp.text}")
+        post_id = (resp.json().get("data") or {}).get("id")
+        reply_post_id = None
+        if post_id and reply_text:
+            try:
+                r2 = _request_with_backoff(
+                    "POST",
+                    "https://api.x.com/2/tweets",
+                    headers=headers,
+                    json={"text": reply_text[:280], "reply": {"in_reply_to_tweet_id": post_id}},
+                )
+                if r2.status_code < 300:
+                    reply_post_id = (r2.json().get("data") or {}).get("id")
+            except Exception as exc:
+                print(f"[WARN] X reply tweet skipped: {exc}")
+        return {"status": "published", "post_id": post_id, "reply_post_id": reply_post_id}
+
+    # Legacy OAuth 1.0a fallback for older apps (created before Dec 1, 2026)
     api_key = os.getenv("X_API_KEY", "").strip()
     api_secret = os.getenv("X_API_SECRET", "").strip()
     access_token = os.getenv("X_ACCESS_TOKEN", "").strip()
