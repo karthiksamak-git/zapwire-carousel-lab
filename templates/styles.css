@@ -348,6 +348,122 @@ body {
 }
 
 /* ========================================================================
+   STYLE 4: QUOTE CARD (Broadcast Statement)
+   ======================================================================== */
+.variant-quote_card {
+  background: var(--zw-black);
+}
+
+.quote-content {
+  position: absolute;
+  left: 54px;
+  right: 54px;
+  bottom: 58px;
+  z-index: 10;
+}
+
+.quote-mark {
+  font-family: var(--font-serif);
+  font-size: 160px;
+  line-height: 0.55;
+  color: var(--zw-yellow);
+  margin-bottom: 18px;
+}
+
+.quote-headline {
+  font-family: var(--font-display);
+  font-size: 68px;
+  font-weight: 900;
+  line-height: 1.08;
+  letter-spacing: -0.025em;
+  color: var(--zw-white);
+  text-shadow: 0 4px 24px rgba(0, 0, 0, 0.75);
+}
+
+.quote-attr {
+  margin-top: 26px;
+  display: inline-block;
+  background: var(--zw-blue);
+  color: var(--zw-white);
+  font-size: 22px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 10px 20px;
+}
+
+/* ========================================================================
+   STYLE 5: STAT BOMB (Giant Shock Number Cover)
+   ======================================================================== */
+.variant-stat_bomb {
+  background: var(--zw-black);
+}
+
+.stat-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: linear-gradient(
+    180deg,
+    rgba(5, 7, 11, 0.52) 0%,
+    rgba(5, 7, 11, 0.42) 38%,
+    rgba(5, 7, 11, 0.92) 78%,
+    rgba(5, 7, 11, 0.99) 100%
+  );
+}
+
+.stat-content {
+  position: absolute;
+  left: 54px;
+  right: 54px;
+  bottom: 58px;
+  z-index: 10;
+}
+
+.stat-giant {
+  font-family: var(--font-condensed);
+  font-size: 176px;
+  line-height: 0.92;
+  color: var(--zw-yellow);
+  text-transform: uppercase;
+  text-shadow: 0 8px 36px rgba(0, 0, 0, 0.7);
+  margin-bottom: 14px;
+}
+
+/* ========================================================================
+   STYLE 6: VERSUS SPLIT (High-Contrast Clash / Showdown)
+   ======================================================================== */
+.variant-versus_split {
+  background: var(--zw-black);
+}
+
+.versus-bar {
+  display: inline-flex;
+  align-items: center;
+  margin-bottom: 22px;
+}
+
+.versus-bar .left-tag {
+  background: var(--zw-red);
+  color: var(--zw-white);
+  font-size: 22px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 10px 20px;
+}
+
+.versus-bar .right-tag {
+  background: var(--zw-blue);
+  color: var(--zw-white);
+  font-size: 22px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 10px 20px;
+}
+
+/* ========================================================================
    INNER STORY SLIDES — Clean High-Contrast Editorial Magazine (NO SaaS UI)
    ======================================================================== */
 .inner-light {

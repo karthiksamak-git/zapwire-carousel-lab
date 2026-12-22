@@ -110,6 +110,73 @@
           return;
         }
 
+        if (variant === "quote_card") {
+          root.className = "slide variant-quote_card";
+          const photoHtml = hasPhoto
+            ? `<img class="full-photo" src="${esc(slide.image_url)}" alt="" />`
+            : `<div class="full-photo-fallback"></div>`;
+          root.innerHTML = `
+            ${photoHtml}
+            <div class="scrim-toi"></div>
+            ${logoBug(false)}
+            ${srcBadge}
+            <div class="quote-content">
+              <div class="quote-mark">“</div>
+              <h1 class="quote-headline">${hl}${hi}</h1>
+              <div class="quote-attr">${esc(slide.subhook || kicker)}</div>
+            </div>
+          `;
+          return;
+        }
+
+        if (variant === "stat_bomb") {
+          root.className = "slide variant-stat_bomb";
+          const photoHtml = hasPhoto
+            ? `<img class="full-photo" src="${esc(slide.image_url)}" alt="" />`
+            : `<div class="full-photo-fallback"></div>`;
+          const bigStat = esc(slide.stat_callout || slide.headline_highlight || kicker);
+          root.innerHTML = `
+            ${photoHtml}
+            <div class="stat-scrim"></div>
+            ${logoBug(false)}
+            ${srcBadge}
+            <div class="stat-content">
+              <div class="stat-giant">${bigStat}</div>
+              <h1 class="toi-headline">${hl}</h1>
+              <div class="toi-bottom-strip">
+                <span>${esc(slide.subhook || "SWIPE FOR DETAILS")}</span>
+                <span>SWIPE →</span>
+              </div>
+            </div>
+          `;
+          return;
+        }
+
+        if (variant === "versus_split") {
+          root.className = "slide variant-versus_split";
+          const photoHtml = hasPhoto
+            ? `<img class="full-photo" src="${esc(slide.image_url)}" alt="" />`
+            : `<div class="full-photo-fallback"></div>`;
+          root.innerHTML = `
+            ${photoHtml}
+            <div class="scrim-toi"></div>
+            ${logoBug(false)}
+            ${srcBadge}
+            <div class="toi-content">
+              <div class="versus-bar">
+                <span class="left-tag">${kicker}</span>
+                <span class="right-tag">EXPLAINED</span>
+              </div>
+              <h1 class="toi-headline">${hl}${hi}</h1>
+              <div class="toi-bottom-strip">
+                <span>${esc(slide.subhook || "FULL BREAKDOWN INSIDE")}</span>
+                <span>SWIPE →</span>
+              </div>
+            </div>
+          `;
+          return;
+        }
+
         // Default: breaking_photo (TOI / Times Now)
         root.className = "slide variant-breaking_photo";
         const photoHtml = hasPhoto

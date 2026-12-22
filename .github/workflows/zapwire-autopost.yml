@@ -2,10 +2,13 @@ name: Zapwire Auto-Post
 
 on:
   schedule:
-    # Runs every 60 minutes, 24/7 (even when your PC is off).
-    # Change to "*/30 * * * *" for every 30 minutes (watch free monthly minutes).
-    - cron: "0 * * * *"
+    # Off-peak minutes (:17 and :47 every hour) avoid GitHub's :00 rush-hour cron delays.
+    - cron: "17,47 * * * *"
   workflow_dispatch: # Lets you click "Run workflow" manually anytime
+
+concurrency:
+  group: zapwire-autopost
+  cancel-in-progress: false
 
 permissions:
   contents: write

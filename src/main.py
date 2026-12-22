@@ -17,7 +17,7 @@ if str(ROOT) not in sys.path:
 
 from src.dispatch import dispatch_story
 from src.host import upload_slides
-from src.radar import poll_latest_story
+from src.radar import poll_top_stories, record_seen
 from src.real_frame import resolve_real_frame
 from src.slide_builder import build_six_slide_payload, render_carousel
 
@@ -40,16 +40,26 @@ except ImportError:
 
 
 def run_once(dry_run: bool) -> int:
-    story = poll_latest_story(record_seen=True)
-    if not story:
-        print("[NEWS-RADAR] No new deduplicated stories found.")
+    candidates = poll_top_stories(limit=6)
+    if not candidates:
+        print("[NEWS-RADAR] No new fresh stories found.")
         return 0
 
-    print(f"[NEWS-RADAR] {story['story_id']} | {story['category']} | {story['source_name']}")
+    # Prefer the highest-ranked story that has a verified real photo
+    story = candidates[0]
+    media = resolve_real_frame(story)
+    if media.get("status") != "ready":
+        for alt in candidates[1:]:
+            alt_media = resolve_real_frame(alt)
+            if alt_media.get("status") == "ready":
+                story, media = alt, alt_media
+                break
+
+    record_seen(story)
+    coverage_count = len(story.get("coverage") or [story["source_name"]])
+    print(f"[NEWS-RADAR] {story['story_id']} | {story['category']} | {story['source_name']} ({coverage_count} outlet(s))")
     print(f"             Headline: {story['headline']}")
     print(f"             URL:      {story['source_url']}")
-
-    media = resolve_real_frame(story)
     print(
         f"[REAL-FRAME] tier={media['image_source_tier']} status={media['status']} "
         f"fallback={media['fallback_used']} credit={media['credit_text']!r} "
@@ -57,6 +67,9 @@ def run_once(dry_run: bool) -> int:
     )
 
     payload = build_six_slide_payload(story, media)
+    viral_copy = payload.get("viral_copy") or {}
+    print(f"[VIRAL]      style={viral_copy.get('style_variant')} slides={len(payload['slides'])} tags={viral_copy.get('hashtags')}")
+
     cleanup_local = os.getenv("CLEANUP_LOCAL_RENDERS", "true").lower() in {"1", "true", "yes"}
     temp_dir = Path(tempfile.mkdtemp(prefix=f"zapwire_{story['story_id']}_")) if cleanup_local else None
 
@@ -68,7 +81,7 @@ def run_once(dry_run: bool) -> int:
         hosted_urls = upload_slides(rendered, story["story_id"], dry_run=dry_run)
         print(f"[HOST]       first_url={hosted_urls[0]}")
 
-        log_entry = dispatch_story(story, media, hosted_urls, dry_run=dry_run)
+        log_entry = dispatch_story(story, media, hosted_urls, dry_run=dry_run, viral_copy=viral_copy)
         print(f"[DISPATCH]   status={log_entry['status']} dry_run={log_entry['dry_run']}")
     finally:
         if temp_dir and temp_dir.exists():

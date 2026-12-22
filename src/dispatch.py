@@ -35,30 +35,36 @@ def _request_with_backoff(method: str, url: str, max_attempts: int = 3, **kwargs
     return last_resp
 
 
-def build_dispatch_payload(story: dict, media: dict, slide_paths: list[str], dry_run: bool = True) -> dict:
-    """Build strict zero-lag-dispatch JSON payload."""
+def build_dispatch_payload(
+    story: dict,
+    media: dict,
+    slide_paths: list[str],
+    dry_run: bool = True,
+    viral_copy: dict | None = None,
+) -> dict:
+    """Build strict zero-lag-dispatch JSON payload using viral-reach dynamic copy & hashtags."""
     category = story.get("category", "TECH")
-    headline = story.get("headline", "")
+    headline = (viral_copy or {}).get("headline") or story.get("headline", "")
     metric = story.get("key_metric")
     url = story.get("source_url", "")
     credit = media.get("credit_text", "")
-    tags = [f"#{category.title()}", "#Finance", "#TechNews"]
+    tags = (viral_copy or {}).get("hashtags") or ["#Zapwire", f"#{category.title()}", "#BreakingNews"]
 
     lead_parts = [headline]
-    if metric:
+    if metric and str(metric) not in headline:
         lead_parts.append(f"({metric})")
     lead_text = " ".join(lead_parts)
     if len(lead_text) + 1 + 23 > 280:
         lead_text = lead_text[:250].rstrip()
     lead_text = f"{lead_text} {url}"
 
-    caption = (
-        f"{headline}\n\n"
+    caption = (viral_copy or {}).get("caption") or (
+        f"{headline} ⚡\n\n"
         f"{story.get('summary', '')}\n\n"
-        f"{credit}\n"
-        f"Source: {url}\n\n"
+        f"{credit}\n\n"
         f"{' '.join(tags)}"
-    )[:2200]
+    )
+    caption = caption[:2200]
 
     return {
         "story_id": story["story_id"],
@@ -344,11 +350,17 @@ def append_publish_log(record: dict, log_path: Path = PUBLISH_LOG_PATH) -> None:
         fh.write(json.dumps(record) + "\n")
 
 
-def dispatch_story(story: dict, media: dict, slide_paths: list[str], dry_run: bool = True) -> dict:
+def dispatch_story(
+    story: dict,
+    media: dict,
+    slide_paths: list[str],
+    dry_run: bool = True,
+    viral_copy: dict | None = None,
+) -> dict:
     """Dispatch story (mocked when dry_run=True) and append audit record to publish_log.jsonl."""
     enable_x = os.getenv("ENABLE_X_PUBLISH", "false").lower() in {"1", "true", "yes"}
     enable_fb = os.getenv("ENABLE_FB_PUBLISH", "true").lower() in {"1", "true", "yes"}
-    payload = build_dispatch_payload(story, media, slide_paths, dry_run=dry_run)
+    payload = build_dispatch_payload(story, media, slide_paths, dry_run=dry_run, viral_copy=viral_copy)
 
     if not enable_x:
         payload["x"]["enabled"] = False
@@ -375,6 +387,8 @@ def dispatch_story(story: dict, media: dict, slide_paths: list[str], dry_run: bo
         "story_id": story["story_id"],
         "dry_run": dry_run,
         "action": "publish",
+        "style_variant": (viral_copy or {}).get("style_variant"),
+        "hashtags": payload["instagram"]["hashtags"],
         "source_name": story.get("source_name"),
         "source_url": story.get("source_url"),
         "image_source_tier": media.get("image_source_tier"),
