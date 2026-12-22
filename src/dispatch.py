@@ -1,0 +1,222 @@
+"""Skill: zero-lag-dispatch — Instagram & X publishing, backoff, logging, and retraction."""
+
+from __future__ import annotations
+
+import json
+import os
+import random
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+import requests
+
+ROOT = Path(__file__).resolve().parent.parent
+PUBLISH_LOG_PATH = ROOT / "data" / "publish_log.jsonl"
+GRAPH_API_BASE = "https://graph.facebook.com/v21.0"
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _request_with_backoff(method: str, url: str, max_attempts: int = 3, **kwargs) -> requests.Response:
+    """Retry on HTTP 429 / 5xx with exponential backoff + jitter."""
+    last_resp: requests.Response | None = None
+    for attempt in range(max_attempts):
+        resp = requests.request(method, url, timeout=20, **kwargs)
+        last_resp = resp
+        if resp.status_code not in {429, 500, 502, 503, 504}:
+            return resp
+        retry_after = resp.headers.get("Retry-After")
+        delay = float(retry_after) if retry_after and retry_after.isdigit() else (2 ** attempt) + random.uniform(0.1, 0.5)
+        time.sleep(delay)
+    assert last_resp is not None
+    return last_resp
+
+
+def build_dispatch_payload(story: dict, media: dict, slide_paths: list[str], dry_run: bool = True) -> dict:
+    """Build strict zero-lag-dispatch JSON payload."""
+    category = story.get("category", "TECH")
+    headline = story.get("headline", "")
+    metric = story.get("key_metric")
+    url = story.get("source_url", "")
+    credit = media.get("credit_text", "")
+    tags = [f"#{category.title()}", "#Finance", "#TechNews"]
+
+    lead_parts = [headline]
+    if metric:
+        lead_parts.append(f"({metric})")
+    lead_text = " ".join(lead_parts)
+    if len(lead_text) + 1 + 23 > 280:
+        lead_text = lead_text[:250].rstrip()
+    lead_text = f"{lead_text} {url}"
+
+    caption = (
+        f"{headline}\n\n"
+        f"{story.get('summary', '')}\n\n"
+        f"{credit}\n"
+        f"Source: {url}\n\n"
+        f"{' '.join(tags)}"
+    )[:2200]
+
+    return {
+        "story_id": story["story_id"],
+        "action": "publish",
+        "retraction_reason": None,
+        "priority": "standard",
+        "dry_run": dry_run,
+        "source_url": url,
+        "credit_text": credit,
+        "verified_entities": story.get("entities") or [],
+        "instagram": {
+            "enabled": not dry_run,
+            "slide_urls": slide_paths,
+            "caption": caption,
+            "hashtags": tags[:5],
+            "child_container_ids": [],
+            "carousel_container_id": None,
+            "post_id": None,
+            "status": "mocked_dry_run" if dry_run else "pending",
+        },
+        "x": {
+            "enabled": not dry_run,
+            "lead_media_url": slide_paths[0] if slide_paths else None,
+            "lead_text": lead_text,
+            "reply_text": f"{story.get('summary', '')[:200]} {credit}".strip(),
+            "alt_text": f"{headline} — {credit}"[:420],
+            "post_id": None,
+            "reply_post_id": None,
+            "status": "mocked_dry_run" if dry_run else "pending",
+        },
+        "retry": {"attempts": 0, "max_attempts": 3, "next_retry_at": None},
+        "timestamps": {"queued_at": _utc_now(), "published_at": None, "retracted_at": None},
+    }
+
+
+def publish_instagram_carousel(slide_urls: list[str], caption: str) -> dict:
+    """Instagram Graph API 3-step carousel upload (requires public HTTPS slide URLs)."""
+    ig_user_id = os.getenv("IG_USER_ID")
+    token = os.getenv("IG_ACCESS_TOKEN")
+    if not ig_user_id or not token:
+        return {"status": "skipped_missing_credentials", "post_id": None}
+    if not (2 <= len(slide_urls) <= 10):
+        raise ValueError(f"Instagram carousel requires 2–10 slide URLs, got {len(slide_urls)}.")
+
+    child_ids: list[str] = []
+    for img_url in slide_urls:
+        r = _request_with_backoff(
+            "POST",
+            f"{GRAPH_API_BASE}/{ig_user_id}/media",
+            data={"image_url": img_url, "is_carousel_item": "true", "access_token": token},
+        )
+        if r.status_code >= 400:
+            raise RuntimeError(f"IG child container failed ({r.status_code}): {r.text}")
+        child_ids.append(r.json()["id"])
+
+    parent_resp = _request_with_backoff(
+        "POST",
+        f"{GRAPH_API_BASE}/{ig_user_id}/media",
+        data={
+            "media_type": "CAROUSEL",
+            "children": ",".join(child_ids),
+            "caption": caption[:2200],
+            "access_token": token,
+        },
+    )
+    if parent_resp.status_code >= 400:
+        raise RuntimeError(f"IG carousel container failed ({parent_resp.status_code}): {parent_resp.text}")
+    creation_id = parent_resp.json()["id"]
+
+    # Poll until container finishes processing
+    for _ in range(15):
+        st = _request_with_backoff(
+            "GET",
+            f"{GRAPH_API_BASE}/{creation_id}",
+            params={"fields": "status_code", "access_token": token},
+        )
+        status_code = st.json().get("status_code")
+        if status_code == "FINISHED":
+            break
+        if status_code == "ERROR":
+            return {"status": "error", "carousel_container_id": creation_id, "child_container_ids": child_ids}
+        time.sleep(3)
+
+    pub_resp = _request_with_backoff(
+        "POST",
+        f"{GRAPH_API_BASE}/{ig_user_id}/media_publish",
+        data={"creation_id": creation_id, "access_token": token},
+    )
+    if pub_resp.status_code >= 400:
+        raise RuntimeError(f"IG media_publish failed ({pub_resp.status_code}): {pub_resp.text}")
+    return {
+        "status": "published",
+        "child_container_ids": child_ids,
+        "carousel_container_id": creation_id,
+        "post_id": pub_resp.json().get("id"),
+    }
+
+
+def publish_x_post(lead_text: str, reply_text: str | None = None) -> dict:
+    """X API v2 post helper stub (OAuth 1.0a signing required when live)."""
+    required = ("X_API_KEY", "X_API_SECRET", "X_ACCESS_TOKEN", "X_ACCESS_SECRET")
+    if not all(os.getenv(k) for k in required):
+        return {"status": "skipped_missing_credentials", "post_id": None}
+    # Live OAuth1 request hook (install requests-oauthlib before enabling)
+    return {"status": "not_implemented_live_oauth", "lead_text": lead_text, "reply_text": reply_text, "post_id": None}
+
+
+def append_publish_log(record: dict, log_path: Path = PUBLISH_LOG_PATH) -> None:
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    with log_path.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(record) + "\n")
+
+
+def dispatch_story(story: dict, media: dict, slide_paths: list[str], dry_run: bool = True) -> dict:
+    """Dispatch story (mocked when dry_run=True) and append audit record to publish_log.jsonl."""
+    enable_x = os.getenv("ENABLE_X_PUBLISH", "false").lower() in {"1", "true", "yes"}
+    payload = build_dispatch_payload(story, media, slide_paths, dry_run=dry_run)
+
+    if not enable_x:
+        payload["x"]["enabled"] = False
+        payload["x"]["status"] = "disabled"
+
+    if not dry_run:
+        ig_res = publish_instagram_carousel(slide_paths, payload["instagram"]["caption"])
+        payload["instagram"].update(ig_res)
+        if enable_x:
+            x_res = publish_x_post(payload["x"]["lead_text"], payload["x"]["reply_text"])
+            payload["x"].update(x_res)
+        payload["timestamps"]["published_at"] = _utc_now()
+
+    log_entry = {
+        "story_id": story["story_id"],
+        "dry_run": dry_run,
+        "action": "publish",
+        "source_name": story.get("source_name"),
+        "source_url": story.get("source_url"),
+        "image_source_tier": media.get("image_source_tier"),
+        "credit_text": media.get("credit_text"),
+        "fallback_used": media.get("fallback_used"),
+        "rendered_slides": slide_paths,
+        "instagram_status": payload["instagram"]["status"],
+        "instagram_post_id": payload["instagram"].get("post_id"),
+        "x_status": payload["x"]["status"],
+        "logged_at": _utc_now(),
+        "status": "dry_run_ok" if dry_run else payload["instagram"]["status"],
+    }
+    append_publish_log(log_entry)
+    return log_entry
+
+
+def retract(story_id: str, reason: str, log_path: Path = PUBLISH_LOG_PATH) -> dict:
+    """Append a retraction audit record for a published story_id."""
+    record = {
+        "story_id": story_id,
+        "action": "retract",
+        "retraction_reason": reason,
+        "logged_at": _utc_now(),
+        "status": "retraction_logged_stub",
+    }
+    append_publish_log(record, log_path=log_path)
+    return record

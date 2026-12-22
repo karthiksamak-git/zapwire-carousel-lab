@@ -1,0 +1,107 @@
+"""Single CLI entry point for Zapwire Carousel Lab pipeline."""
+
+from __future__ import annotations
+
+import argparse
+import os
+import shutil
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+# Allow running directly via `python src/main.py`
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from src.dispatch import dispatch_story
+from src.host import upload_slides
+from src.radar import poll_latest_story
+from src.real_frame import resolve_real_frame
+from src.slide_builder import build_six_slide_payload, render_carousel
+
+def _load_env_file(path: Path) -> None:
+    if not path.exists():
+        return
+    for raw in path.read_text(encoding="utf-8", errors="ignore").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+
+
+try:
+    from dotenv import load_dotenv  # type: ignore
+    load_dotenv(ROOT / ".env")
+except ImportError:
+    _load_env_file(ROOT / ".env")
+
+
+def run_once(dry_run: bool) -> int:
+    story = poll_latest_story(record_seen=True)
+    if not story:
+        print("[NEWS-RADAR] No new deduplicated stories found.")
+        return 0
+
+    print(f"[NEWS-RADAR] {story['story_id']} | {story['category']} | {story['source_name']}")
+    print(f"             Headline: {story['headline']}")
+    print(f"             URL:      {story['source_url']}")
+
+    media = resolve_real_frame(story)
+    print(
+        f"[REAL-FRAME] tier={media['image_source_tier']} status={media['status']} "
+        f"fallback={media['fallback_used']} credit={media['credit_text']!r} "
+        f"size={media['width']}x{media['height']}"
+    )
+
+    payload = build_six_slide_payload(story, media)
+    cleanup_local = os.getenv("CLEANUP_LOCAL_RENDERS", "true").lower() in {"1", "true", "yes"}
+    temp_dir = Path(tempfile.mkdtemp(prefix=f"zapwire_{story['story_id']}_")) if cleanup_local else None
+
+    try:
+        rendered = render_carousel(payload, out_dir=temp_dir)
+        for path in rendered:
+            print(f"[RENDER]     {path}")
+
+        hosted_urls = upload_slides(rendered, story["story_id"], dry_run=dry_run)
+        print(f"[HOST]       first_url={hosted_urls[0]}")
+
+        log_entry = dispatch_story(story, media, hosted_urls, dry_run=dry_run)
+        print(f"[DISPATCH]   status={log_entry['status']} dry_run={log_entry['dry_run']}")
+    finally:
+        if temp_dir and temp_dir.exists():
+            shutil.rmtree(temp_dir, ignore_errors=True)
+            print("[CLEANUP]    Deleted temporary local PNGs (zero local storage kept).")
+    return 0
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Zapwire real-time Finance & Tech carousel pipeline")
+    group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument("--once", action="store_true", help="Run a single poll-render-dispatch cycle")
+    group.add_argument("--loop", action="store_true", help="Run continuously on an interval")
+    parser.add_argument("--interval", type=int, default=90, help="Seconds between polls in --loop mode")
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        default=os.getenv("DRY_RUN", "true").lower() in {"1", "true", "yes"},
+        help="Mock Instagram/X publishing and log dry_run=true (default)",
+    )
+    args = parser.parse_args()
+
+    if args.once:
+        raise SystemExit(run_once(dry_run=args.dry_run))
+
+    print(f"[LOOP] Starting Zapwire pipeline every {args.interval}s (dry_run={args.dry_run})")
+    while True:
+        try:
+            run_once(dry_run=args.dry_run)
+        except Exception as exc:
+            print(f"[ERROR] Cycle failed: {exc}")
+        time.sleep(max(30, args.interval))
+
+
+if __name__ == "__main__":
+    main()

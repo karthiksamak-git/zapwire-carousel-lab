@@ -1,0 +1,14 @@
+# Secrets — NEVER commit!
+.env
+.env.*
+!.env.example
+
+# Python / Playwright / local temp artifacts
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+data/renders/
+colab/dry_run_output/
+smoke_output/
+*.log

@@ -1,0 +1,57 @@
+name: Zapwire Auto-Post
+
+on:
+  schedule:
+    # Runs every 60 minutes, 24/7 (even when your PC is off).
+    # Change to "*/30 * * * *" for every 30 minutes (watch free monthly minutes).
+    - cron: "0 * * * *"
+  workflow_dispatch: # Lets you click "Run workflow" manually anytime
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install Python dependencies
+        run: |
+          pip install -r requirements.txt
+
+      - name: Install Playwright Chromium
+        run: |
+          playwright install chromium
+          playwright install-deps chromium
+
+      - name: Run Zapwire live cycle (cloud render -> Cloudinary -> Instagram)
+        env:
+          DRY_RUN: "false"
+          ENABLE_X_PUBLISH: "false"
+          CLEANUP_LOCAL_RENDERS: "true"
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
+          CLOUDINARY_CLOUD_NAME: ${{ secrets.CLOUDINARY_CLOUD_NAME }}
+          CLOUDINARY_UPLOAD_PRESET: ${{ secrets.CLOUDINARY_UPLOAD_PRESET }}
+          IMGBB_API_KEY: ${{ secrets.IMGBB_API_KEY }}
+          IG_USER_ID: ${{ secrets.IG_USER_ID }}
+          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+        run: |
+          python src/main.py --once
+
+      - name: Persist dedupe & publish logs
+        run: |
+          git config user.name "zapwire-bot"
+          git config user.email "zapwire-bot@users.noreply.github.com"
+          git add data/seen_stories.json data/publish_log.jsonl
+          git diff --staged --quiet || (git commit -m "chore: update zapwire logs [skip ci]" && git push)

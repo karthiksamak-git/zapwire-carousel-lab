@@ -1,0 +1,554 @@
+:root {
+  --zw-blue: #2563EB;
+  --zw-sky: #3B82F6;
+  --zw-yellow: #FACC15;
+  --zw-red: #DC2626;
+  --zw-white: #FFFFFF;
+  --zw-paper: #F4F5F7;
+  --zw-black: #05070B;
+  --zw-ink: #0F172A;
+  --zw-muted: #64748B;
+  --font-condensed: 'Anton', 'Oswald', 'Impact', 'Arial Narrow', sans-serif;
+  --font-display: 'Inter', 'Plus Jakarta Sans', system-ui, sans-serif;
+  --font-serif: 'Georgia', 'Times New Roman', serif;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  width: 1080px;
+  height: 1350px;
+  overflow: hidden;
+  background: var(--zw-black);
+  font-family: var(--font-display);
+  -webkit-font-smoothing: antialiased;
+}
+
+.slide {
+  position: relative;
+  width: 1080px;
+  height: 1350px;
+  overflow: hidden;
+}
+
+/* Corner logo bug — tiny, consistent across all styles (like TOI / BBC / HT) */
+.logo-bug {
+  position: absolute;
+  top: 40px;
+  left: 44px;
+  z-index: 20;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  background: rgba(5, 7, 11, 0.78);
+  padding: 8px 14px 8px 8px;
+  border-radius: 10px;
+  backdrop-filter: blur(8px);
+}
+
+.logo-bug.light {
+  background: var(--zw-black);
+}
+
+.logo-bug img {
+  width: 38px;
+  height: 38px;
+  border-radius: 7px;
+  object-fit: cover;
+  display: block;
+}
+
+.logo-bug span {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  color: var(--zw-white);
+  text-transform: uppercase;
+}
+
+.source-credit {
+  position: absolute;
+  top: 46px;
+  right: 44px;
+  z-index: 20;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.9);
+  background: rgba(5, 7, 11, 0.65);
+  padding: 8px 14px;
+  border-radius: 6px;
+}
+
+.source-credit.light {
+  color: var(--zw-ink);
+  background: rgba(15, 23, 42, 0.08);
+}
+
+/* ========================================================================
+   STYLE 1: BREAKING PHOTO (Times of India / Times Now style)
+   Full-bleed photo + heavy bottom black scrim + yellow shock highlight
+   ======================================================================== */
+.variant-breaking_photo {
+  background: var(--zw-black);
+}
+
+.full-photo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 20%;
+  z-index: 1;
+}
+
+.full-photo-fallback {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: linear-gradient(155deg, #1E3A8A 0%, #0A0F1F 55%, #05070B 100%);
+}
+
+.scrim-toi {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: linear-gradient(
+    180deg,
+    rgba(5, 7, 11, 0.48) 0%,
+    rgba(5, 7, 11, 0.05) 32%,
+    rgba(5, 7, 11, 0.72) 60%,
+    rgba(5, 7, 11, 0.98) 92%
+  );
+}
+
+.toi-content {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 10;
+  padding: 0 52px 58px 52px;
+}
+
+.alert-pill {
+  display: inline-block;
+  background: var(--zw-yellow);
+  color: var(--zw-black);
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 9px 18px;
+  margin-bottom: 22px;
+  transform: skewX(-6deg);
+}
+
+.alert-pill.red {
+  background: var(--zw-red);
+  color: var(--zw-white);
+}
+
+.alert-pill.blue {
+  background: var(--zw-blue);
+  color: var(--zw-white);
+}
+
+.toi-headline {
+  font-family: var(--font-display);
+  font-size: 74px;
+  font-weight: 900;
+  line-height: 1.04;
+  letter-spacing: -0.03em;
+  color: var(--zw-white);
+  text-shadow: 0 4px 24px rgba(0, 0, 0, 0.65);
+}
+
+.toi-headline .hl-yellow {
+  color: var(--zw-yellow);
+}
+
+.toi-headline .hl-blue {
+  color: #60A5FA;
+}
+
+.toi-bottom-strip {
+  margin-top: 28px;
+  padding-top: 18px;
+  border-top: 4px solid var(--zw-yellow);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: var(--zw-white);
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* ========================================================================
+   STYLE 2: EDITORIAL SPLIT (Hindustan Times / RVCJ style)
+   Bright crisp solid header + massive condensed headline + bottom photo
+   ======================================================================== */
+.variant-editorial_split {
+  background: var(--zw-white);
+  display: flex;
+  flex-direction: column;
+}
+
+.split-top {
+  position: relative;
+  z-index: 10;
+  background: var(--zw-white);
+  padding: 118px 54px 44px 54px;
+  border-bottom: 10px solid var(--zw-blue);
+}
+
+.split-kicker {
+  display: inline-block;
+  background: var(--zw-black);
+  color: var(--zw-yellow);
+  font-size: 20px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  padding: 8px 16px;
+  margin-bottom: 20px;
+}
+
+.split-headline {
+  font-family: var(--font-condensed);
+  font-size: 86px;
+  font-weight: 700;
+  line-height: 0.98;
+  letter-spacing: -0.01em;
+  text-transform: uppercase;
+  color: var(--zw-black);
+}
+
+.split-headline .hl-blue {
+  color: var(--zw-blue);
+}
+
+.split-photo-wrap {
+  position: relative;
+  flex: 1;
+  width: 100%;
+  overflow: hidden;
+  background: var(--zw-ink);
+}
+
+.split-photo-wrap img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 22%;
+  display: block;
+}
+
+.split-swipe-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: var(--zw-black);
+  color: var(--zw-white);
+  padding: 18px 54px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 20px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.split-swipe-bar .accent {
+  color: var(--zw-yellow);
+}
+
+/* ========================================================================
+   STYLE 3: STACKED HIGHLIGHT BOXES (BBC News style)
+   Full-bleed photo + crisp offset white & blue/red stacked headline bars
+   ======================================================================== */
+.variant-stacked_box {
+  background: var(--zw-black);
+}
+
+.bbc-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: linear-gradient(
+    180deg,
+    rgba(5, 7, 11, 0.42) 0%,
+    rgba(5, 7, 11, 0.08) 40%,
+    rgba(5, 7, 11, 0.58) 80%,
+    rgba(5, 7, 11, 0.88) 100%
+  );
+}
+
+.bbc-stack {
+  position: absolute;
+  left: 52px;
+  right: 52px;
+  bottom: 104px;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.bbc-box {
+  background: var(--zw-white);
+  color: var(--zw-black);
+  font-family: var(--font-display);
+  font-size: 64px;
+  font-weight: 900;
+  line-height: 1.08;
+  letter-spacing: -0.025em;
+  padding: 14px 26px;
+  box-shadow: -10px 0 0 var(--zw-blue);
+  max-width: 960px;
+}
+
+.bbc-box.accent {
+  background: var(--zw-blue);
+  color: var(--zw-white);
+  font-size: 38px;
+  font-weight: 800;
+  box-shadow: none;
+  padding: 12px 24px;
+}
+
+.bbc-footer {
+  position: absolute;
+  left: 52px;
+  right: 52px;
+  bottom: 42px;
+  z-index: 10;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: var(--zw-white);
+  font-size: 20px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+/* ========================================================================
+   INNER STORY SLIDES — Clean High-Contrast Editorial Magazine (NO SaaS UI)
+   ======================================================================== */
+.inner-light {
+  background: var(--zw-paper);
+  color: var(--zw-black);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 126px 62px 54px 62px;
+}
+
+.inner-dark {
+  background: var(--zw-black);
+  color: var(--zw-white);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 126px 62px 54px 62px;
+}
+
+.inner-accent-bar {
+  width: 110px;
+  height: 10px;
+  background: var(--zw-blue);
+  margin-bottom: 24px;
+}
+
+.inner-title {
+  font-family: var(--font-condensed);
+  font-size: 76px;
+  font-weight: 700;
+  line-height: 0.98;
+  text-transform: uppercase;
+  letter-spacing: -0.01em;
+  margin-bottom: 34px;
+}
+
+.big-stat-callout {
+  font-family: var(--font-condensed);
+  font-size: 164px;
+  font-weight: 700;
+  line-height: 0.92;
+  color: var(--zw-blue);
+  margin-bottom: 24px;
+}
+
+.inner-dark .big-stat-callout {
+  color: var(--zw-yellow);
+}
+
+.inner-body-copy {
+  font-family: var(--font-display);
+  font-size: 42px;
+  font-weight: 700;
+  line-height: 1.28;
+  letter-spacing: -0.015em;
+}
+
+.inner-points {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-evenly;
+}
+
+.inner-point {
+  display: flex;
+  align-items: flex-start;
+  gap: 28px;
+  padding: 32px 0;
+  border-top: 3px solid rgba(15, 23, 42, 0.14);
+}
+
+.inner-dark .inner-point {
+  border-top-color: rgba(255, 255, 255, 0.18);
+}
+
+.inner-point-num {
+  font-family: var(--font-condensed);
+  font-size: 72px;
+  line-height: 0.9;
+  color: var(--zw-blue);
+  flex-shrink: 0;
+}
+
+.inner-dark .inner-point-num {
+  color: var(--zw-yellow);
+}
+
+.inner-point-text {
+  font-size: 38px;
+  font-weight: 700;
+  line-height: 1.24;
+}
+
+.inner-split-cols {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 36px;
+  margin-top: 12px;
+}
+
+.inner-col-head {
+  font-family: var(--font-condensed);
+  font-size: 46px;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  padding-bottom: 14px;
+  border-bottom: 8px solid var(--zw-blue);
+  margin-bottom: 24px;
+}
+
+.inner-col-head.risk {
+  border-bottom-color: var(--zw-red);
+  color: var(--zw-red);
+}
+
+.inner-col-item {
+  font-size: 34px;
+  font-weight: 700;
+  line-height: 1.25;
+  padding: 20px 0;
+  border-bottom: 2px solid rgba(15, 23, 42, 0.12);
+}
+
+.inner-footer {
+  padding-top: 22px;
+  border-top: 4px solid currentColor;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 20px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+/* ========================================================================
+   COMMON FINAL SLIDE (clean, bold, reusable for every post)
+   ======================================================================== */
+.slide-cta {
+  background: var(--zw-black);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 80px;
+}
+
+.slide-cta::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at 50% 42%, rgba(37, 99, 235, 0.34) 0%, rgba(5, 7, 11, 0) 58%);
+  z-index: 0;
+}
+
+.cta-inner {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 32px;
+}
+
+.cta-logo-xl {
+  width: 176px;
+  height: 176px;
+  border-radius: 36px;
+  object-fit: cover;
+  border: 3px solid var(--zw-sky);
+  box-shadow: 0 24px 72px rgba(37, 99, 235, 0.45);
+}
+
+.cta-wordmark {
+  font-family: var(--font-condensed);
+  font-size: 96px;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--zw-white);
+  line-height: 0.95;
+}
+
+.cta-follow {
+  background: var(--zw-yellow);
+  color: var(--zw-black);
+  font-family: var(--font-display);
+  font-size: 46px;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  padding: 18px 46px;
+  transform: skewX(-6deg);
+}
+
+.cta-handle-clean {
+  font-size: 32px;
+  font-weight: 800;
+  color: var(--zw-white);
+  letter-spacing: 0.02em;
+}

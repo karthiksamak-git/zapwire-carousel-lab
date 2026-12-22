@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=1080, height=1350, initial-scale=1.0" />
+  <title>Zapwire News Carousel</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Anton&family=Inter:wght@600;700;800;900&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main id="slide-root" class="slide"></main>
+
+  <script>
+    function esc(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function logoBug(isLight) {
+      return `
+        <div class="logo-bug${isLight ? " light" : ""}">
+          <img src="assets/zapwire-logo.jpg" alt="Zapwire" />
+          <span>ZAPWIRE</span>
+        </div>`;
+    }
+
+    function splitHeadlineLines(text) {
+      const words = String(text || "").trim().split(/\s+/);
+      if (words.length <= 4) return [words.join(" ")];
+      const mid = Math.ceil(words.length / 2);
+      return [words.slice(0, mid).join(" "), words.slice(mid).join(" ")];
+    }
+
+    function renderSlide(payload, slideIndex) {
+      const root = document.getElementById("slide-root");
+      const total = payload.slides.length;
+      const slide = payload.slides.find((s) => s.index === slideIndex) || payload.slides[slideIndex - 1];
+      if (!slide) {
+        root.innerHTML = "";
+        return;
+      }
+
+      const variant = payload.theme?.style_variant || "breaking_photo";
+      const sourceName = esc(payload.attribution?.source_name || "");
+      const hasPhoto = !slide.fallback_used && Boolean(slide.image_url);
+      const kicker = esc(slide.kicker || "BREAKING");
+
+      if (slide.type === "cover_hook") {
+        const hl = esc(slide.headline || "");
+        const hi = slide.headline_highlight
+          ? ` <span class="${variant === "editorial_split" ? "hl-blue" : "hl-yellow"}">${esc(slide.headline_highlight)}</span>`
+          : "";
+        const srcBadge = sourceName
+          ? `<div class="source-credit${variant === "editorial_split" ? " light" : ""}">${sourceName}</div>`
+          : "";
+
+        if (variant === "editorial_split") {
+          root.className = "slide variant-editorial_split";
+          const photoHtml = hasPhoto
+            ? `<img src="${esc(slide.image_url)}" alt="" />`
+            : `<div class="full-photo-fallback"></div>`;
+          root.innerHTML = `
+            ${logoBug(true)}
+            ${srcBadge}
+            <div class="split-top">
+              <div class="split-kicker">${kicker}</div>
+              <h1 class="split-headline">${hl}${hi}</h1>
+            </div>
+            <div class="split-photo-wrap">
+              ${photoHtml}
+              <div class="split-swipe-bar">
+                <span class="accent">${esc(slide.subhook || "TAP TO SWIPE")}</span>
+                <span>SWIPE →</span>
+              </div>
+            </div>
+          `;
+          return;
+        }
+
+        if (variant === "stacked_box") {
+          root.className = "slide variant-stacked_box";
+          const photoHtml = hasPhoto
+            ? `<img class="full-photo" src="${esc(slide.image_url)}" alt="" />`
+            : `<div class="full-photo-fallback"></div>`;
+          const lines = splitHeadlineLines(`${slide.headline || ""}${slide.headline_highlight ? " " + slide.headline_highlight : ""}`);
+          const boxes = lines.map((l) => `<div class="bbc-box">${esc(l)}</div>`).join("");
+          const subBox = slide.subhook ? `<div class="bbc-box accent">${esc(slide.subhook)}</div>` : "";
+          root.innerHTML = `
+            ${photoHtml}
+            <div class="bbc-scrim"></div>
+            ${logoBug(false)}
+            ${srcBadge}
+            <div class="bbc-stack">
+              ${boxes}
+              ${subBox}
+            </div>
+            <div class="bbc-footer">
+              <span>${kicker}</span>
+              <span>SWIPE →</span>
+            </div>
+          `;
+          return;
+        }
+
+        // Default: breaking_photo (TOI / Times Now)
+        root.className = "slide variant-breaking_photo";
+        const photoHtml = hasPhoto
+          ? `<img class="full-photo" src="${esc(slide.image_url)}" alt="" />`
+          : `<div class="full-photo-fallback"></div>`;
+        root.innerHTML = `
+          ${photoHtml}
+          <div class="scrim-toi"></div>
+          ${logoBug(false)}
+          ${srcBadge}
+          <div class="toi-content">
+            <div class="alert-pill">${kicker}</div>
+            <h1 class="toi-headline">${hl}${hi}</h1>
+            <div class="toi-bottom-strip">
+              <span>${esc(slide.subhook || "FULL STORY INSIDE")}</span>
+              <span>SWIPE →</span>
+            </div>
+          </div>
+        `;
+        return;
+      }
+
+      if (slide.type === "source_cta") {
+        root.className = "slide slide-cta";
+        root.innerHTML = `
+          <div class="cta-inner">
+            <img class="cta-logo-xl" src="assets/zapwire-logo.jpg" alt="Zapwire" />
+            <div class="cta-wordmark">Zapwire</div>
+            <div class="cta-follow">Follow for more.</div>
+            <div class="cta-handle-clean">@zapwire.news</div>
+          </div>
+        `;
+        return;
+      }
+
+      // Inner slides alternate light paper / bold dark magazine rhythm
+      const isLight = slide.index % 2 === 0;
+      root.className = `slide ${isLight ? "inner-light" : "inner-dark"}`;
+      const counter = `${slide.index} / ${total}`;
+      let bodyHtml = "";
+
+      if (slide.type === "core_fact") {
+        bodyHtml = `
+          <div>
+            <div class="inner-accent-bar"></div>
+            <h2 class="inner-title">${esc(slide.title || "WHAT HAPPENED")}</h2>
+            ${slide.key_metric ? `<div class="big-stat-callout">${esc(slide.key_metric)}</div>` : ""}
+          </div>
+          <p class="inner-body-copy">${esc(slide.summary || "")}</p>
+        `;
+      } else if (slide.type === "why_it_matters") {
+        const items = (slide.points || []).slice(0, 3).map(
+          (p) => `
+            <div class="inner-point">
+              <div class="inner-point-num">${esc(p.num)}</div>
+              <div class="inner-point-text">${esc(p.text)}</div>
+            </div>`
+        ).join("");
+        bodyHtml = `
+          <div>
+            <div class="inner-accent-bar"></div>
+            <h2 class="inner-title">${esc(slide.title || "KEY TAKEAWAYS")}</h2>
+          </div>
+          <div class="inner-points">${items}</div>
+        `;
+      } else if (slide.type === "winners_and_risks") {
+        const winners = (slide.winners || []).slice(0, 3).map((t) => `<div class="inner-col-item">${esc(t)}</div>`).join("");
+        const risks = (slide.risks || []).slice(0, 3).map((t) => `<div class="inner-col-item">${esc(t)}</div>`).join("");
+        bodyHtml = `
+          <div>
+            <div class="inner-accent-bar"></div>
+            <h2 class="inner-title">${esc(slide.title || "UPSIDE & RISKS")}</h2>
+          </div>
+          <div class="inner-split-cols">
+            <div>
+              <div class="inner-col-head">Upside</div>
+              ${winners}
+            </div>
+            <div>
+              <div class="inner-col-head risk">Risks</div>
+              ${risks}
+            </div>
+          </div>
+        `;
+      }
+
+      root.innerHTML = `
+        ${logoBug(isLight)}
+        ${sourceName ? `<div class="source-credit${isLight ? " light" : ""}">${sourceName}</div>` : ""}
+        ${bodyHtml}
+        <div class="inner-footer">
+          <span>${sourceName || "ZAPWIRE"}</span>
+          <span>${counter}</span>
+        </div>
+      `;
+    }
+
+    window.renderSlide = renderSlide;
+  </script>
+</body>
+</html>
