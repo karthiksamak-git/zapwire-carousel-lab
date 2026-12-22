@@ -297,6 +297,47 @@ def publish_x_post(lead_text: str, reply_text: str | None = None, lead_media_url
     return {"status": "published", "post_id": post_id, "reply_post_id": reply_post_id}
 
 
+def publish_facebook_page_post(image_url: str | None, caption: str) -> dict:
+    """Publish Slide 1 + caption to the linked Zapwire Facebook Page via Graph API."""
+    page_id = os.getenv("FB_PAGE_ID", "1466141816589328").strip()
+    user_token = os.getenv("FB_PAGE_ACCESS_TOKEN", "").strip() or os.getenv("IG_ACCESS_TOKEN", "").strip()
+    if not page_id or not user_token:
+        return {"status": "skipped_missing_credentials", "post_id": None}
+
+    try:
+        # Derive page access token if a user token is supplied
+        page_token = user_token
+        if not os.getenv("FB_PAGE_ACCESS_TOKEN", "").strip():
+            pt_resp = _request_with_backoff(
+                "GET",
+                f"{GRAPH_API_BASE}/{page_id}",
+                params={"fields": "access_token", "access_token": user_token},
+            )
+            if pt_resp.status_code == 200 and pt_resp.json().get("access_token"):
+                page_token = pt_resp.json()["access_token"]
+
+        if image_url and image_url.startswith("http"):
+            r = _request_with_backoff(
+                "POST",
+                f"{GRAPH_API_BASE}/{page_id}/photos",
+                data={"url": image_url, "caption": caption[:2200], "access_token": page_token},
+            )
+        else:
+            r = _request_with_backoff(
+                "POST",
+                f"{GRAPH_API_BASE}/{page_id}/feed",
+                data={"message": caption[:2200], "access_token": page_token},
+            )
+
+        if r.status_code >= 400:
+            print(f"[WARN] Facebook Page post skipped ({r.status_code}): {r.text}")
+            return {"status": f"error_{r.status_code}", "post_id": None, "detail": r.text}
+        return {"status": "published", "post_id": r.json().get("post_id") or r.json().get("id")}
+    except Exception as exc:
+        print(f"[WARN] Facebook Page post failed: {exc}")
+        return {"status": "failed", "post_id": None, "detail": str(exc)}
+
+
 def append_publish_log(record: dict, log_path: Path = PUBLISH_LOG_PATH) -> None:
     log_path.parent.mkdir(parents=True, exist_ok=True)
     with log_path.open("a", encoding="utf-8") as fh:
@@ -306,15 +347,21 @@ def append_publish_log(record: dict, log_path: Path = PUBLISH_LOG_PATH) -> None:
 def dispatch_story(story: dict, media: dict, slide_paths: list[str], dry_run: bool = True) -> dict:
     """Dispatch story (mocked when dry_run=True) and append audit record to publish_log.jsonl."""
     enable_x = os.getenv("ENABLE_X_PUBLISH", "false").lower() in {"1", "true", "yes"}
+    enable_fb = os.getenv("ENABLE_FB_PUBLISH", "true").lower() in {"1", "true", "yes"}
     payload = build_dispatch_payload(story, media, slide_paths, dry_run=dry_run)
 
     if not enable_x:
         payload["x"]["enabled"] = False
         payload["x"]["status"] = "disabled"
 
+    fb_res: dict = {"status": "mocked_dry_run" if dry_run else "disabled", "post_id": None}
+
     if not dry_run:
         ig_res = publish_instagram_carousel(slide_paths, payload["instagram"]["caption"])
         payload["instagram"].update(ig_res)
+        if enable_fb:
+            lead_img = slide_paths[0] if slide_paths else None
+            fb_res = publish_facebook_page_post(lead_img, payload["instagram"]["caption"])
         if enable_x:
             x_res = publish_x_post(
                 payload["x"]["lead_text"],
@@ -336,6 +383,8 @@ def dispatch_story(story: dict, media: dict, slide_paths: list[str], dry_run: bo
         "rendered_slides": slide_paths,
         "instagram_status": payload["instagram"]["status"],
         "instagram_post_id": payload["instagram"].get("post_id"),
+        "facebook_status": fb_res.get("status"),
+        "facebook_post_id": fb_res.get("post_id"),
         "x_status": payload["x"]["status"],
         "x_post_id": payload["x"].get("post_id"),
         "logged_at": _utc_now(),
