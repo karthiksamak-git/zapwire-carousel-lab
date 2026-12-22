@@ -37,7 +37,7 @@ jobs:
       - name: Run Zapwire live cycle (cloud render -> Cloudinary -> Instagram)
         env:
           DRY_RUN: "false"
-          ENABLE_X_PUBLISH: "false"
+          ENABLE_X_PUBLISH: ${{ secrets.ENABLE_X_PUBLISH || 'false' }}
           CLEANUP_LOCAL_RENDERS: "true"
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
@@ -46,6 +46,10 @@ jobs:
           IMGBB_API_KEY: ${{ secrets.IMGBB_API_KEY }}
           IG_USER_ID: ${{ secrets.IG_USER_ID }}
           IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+          X_API_KEY: ${{ secrets.X_API_KEY }}
+          X_API_SECRET: ${{ secrets.X_API_SECRET }}
+          X_ACCESS_TOKEN: ${{ secrets.X_ACCESS_TOKEN }}
+          X_ACCESS_SECRET: ${{ secrets.X_ACCESS_SECRET }}
         run: |
           python src/main.py --once
 

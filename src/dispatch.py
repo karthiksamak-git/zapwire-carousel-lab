@@ -157,13 +157,64 @@ def publish_instagram_carousel(slide_urls: list[str], caption: str) -> dict:
     }
 
 
-def publish_x_post(lead_text: str, reply_text: str | None = None) -> dict:
-    """X API v2 post helper stub (OAuth 1.0a signing required when live)."""
-    required = ("X_API_KEY", "X_API_SECRET", "X_ACCESS_TOKEN", "X_ACCESS_SECRET")
-    if not all(os.getenv(k) for k in required):
+def publish_x_post(lead_text: str, reply_text: str | None = None, lead_media_url: str | None = None) -> dict:
+    """Publish a breaking tweet (plus optional Slide 1 image and summary reply) via X API v2 + OAuth 1.0a."""
+    api_key = os.getenv("X_API_KEY", "").strip()
+    api_secret = os.getenv("X_API_SECRET", "").strip()
+    access_token = os.getenv("X_ACCESS_TOKEN", "").strip()
+    access_secret = os.getenv("X_ACCESS_SECRET", "").strip()
+    if not all((api_key, api_secret, access_token, access_secret)):
         return {"status": "skipped_missing_credentials", "post_id": None}
-    # Live OAuth1 request hook (install requests-oauthlib before enabling)
-    return {"status": "not_implemented_live_oauth", "lead_text": lead_text, "reply_text": reply_text, "post_id": None}
+
+    try:
+        from requests_oauthlib import OAuth1  # type: ignore
+    except ImportError:
+        return {"status": "skipped_missing_requests_oauthlib", "post_id": None}
+
+    auth = OAuth1(api_key, api_secret, access_token, access_secret)
+    tweet_body: dict = {"text": lead_text[:280]}
+
+    # Upload Slide 1 PNG from Cloudinary (if present) for higher engagement
+    if lead_media_url and lead_media_url.startswith("http"):
+        try:
+            img_bytes = requests.get(lead_media_url, timeout=15).content
+            up = requests.post(
+                "https://upload.twitter.com/1.1/media/upload.json",
+                auth=auth,
+                files={"media": img_bytes},
+                timeout=20,
+            )
+            if up.status_code < 300 and up.json().get("media_id_string"):
+                tweet_body["media"] = {"media_ids": [up.json()["media_id_string"]]}
+        except Exception as exc:
+            print(f"[WARN] X media upload skipped: {exc}")
+
+    resp = _request_with_backoff(
+        "POST",
+        "https://api.twitter.com/2/tweets",
+        auth=auth,
+        json=tweet_body,
+    )
+    if resp.status_code >= 400:
+        raise RuntimeError(f"X tweet failed ({resp.status_code}): {resp.text}")
+
+    post_id = (resp.json().get("data") or {}).get("id")
+    reply_post_id = None
+
+    if post_id and reply_text:
+        try:
+            r2 = _request_with_backoff(
+                "POST",
+                "https://api.twitter.com/2/tweets",
+                auth=auth,
+                json={"text": reply_text[:280], "reply": {"in_reply_to_tweet_id": post_id}},
+            )
+            if r2.status_code < 300:
+                reply_post_id = (r2.json().get("data") or {}).get("id")
+        except Exception as exc:
+            print(f"[WARN] X reply tweet skipped: {exc}")
+
+    return {"status": "published", "post_id": post_id, "reply_post_id": reply_post_id}
 
 
 def append_publish_log(record: dict, log_path: Path = PUBLISH_LOG_PATH) -> None:
@@ -185,7 +236,11 @@ def dispatch_story(story: dict, media: dict, slide_paths: list[str], dry_run: bo
         ig_res = publish_instagram_carousel(slide_paths, payload["instagram"]["caption"])
         payload["instagram"].update(ig_res)
         if enable_x:
-            x_res = publish_x_post(payload["x"]["lead_text"], payload["x"]["reply_text"])
+            x_res = publish_x_post(
+                payload["x"]["lead_text"],
+                payload["x"]["reply_text"],
+                lead_media_url=payload["x"].get("lead_media_url"),
+            )
             payload["x"].update(x_res)
         payload["timestamps"]["published_at"] = _utc_now()
 
@@ -202,6 +257,7 @@ def dispatch_story(story: dict, media: dict, slide_paths: list[str], dry_run: bo
         "instagram_status": payload["instagram"]["status"],
         "instagram_post_id": payload["instagram"].get("post_id"),
         "x_status": payload["x"]["status"],
+        "x_post_id": payload["x"].get("post_id"),
         "logged_at": _utc_now(),
         "status": "dry_run_ok" if dry_run else payload["instagram"]["status"],
     }
