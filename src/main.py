@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from src.dispatch import dispatch_story
+from src.dispatch import count_recent_live_publishes, dispatch_story
 from src.host import upload_slides
 from src.radar import poll_top_stories, record_seen
 from src.real_frame import resolve_real_frame
@@ -40,6 +40,13 @@ except ImportError:
 
 
 def run_once(dry_run: bool) -> int:
+    max_per_day = int(os.getenv("MAX_POSTS_PER_24H", "40"))
+    if not dry_run:
+        recent = count_recent_live_publishes(hours=24)
+        if recent >= max_per_day:
+            print(f"[RATE-GUARD] Already published {recent}/{max_per_day} posts in last 24h — skipping this tick.")
+            return 0
+
     candidates = poll_top_stories(limit=6)
     if not candidates:
         print("[NEWS-RADAR] No new fresh stories found.")

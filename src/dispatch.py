@@ -6,7 +6,7 @@ import json
 import os
 import random
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import requests
@@ -342,6 +342,28 @@ def publish_facebook_page_post(image_url: str | None, caption: str) -> dict:
     except Exception as exc:
         print(f"[WARN] Facebook Page post failed: {exc}")
         return {"status": "failed", "post_id": None, "detail": str(exc)}
+
+
+def count_recent_live_publishes(hours: int = 24, log_path: Path = PUBLISH_LOG_PATH) -> int:
+    """Count successful live Instagram publishes in the last `hours` rolling window."""
+    if not log_path.exists():
+        return 0
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=hours)
+    count = 0
+    for ln in log_path.read_text(encoding="utf-8", errors="ignore").splitlines():
+        ln = ln.strip()
+        if not ln:
+            continue
+        try:
+            rec = json.loads(ln)
+            if rec.get("dry_run") or rec.get("instagram_status") != "published":
+                continue
+            ts = datetime.fromisoformat(str(rec.get("logged_at", "")).replace("Z", "+00:00"))
+            if ts >= cutoff:
+                count += 1
+        except Exception:
+            continue
+    return count
 
 
 def append_publish_log(record: dict, log_path: Path = PUBLISH_LOG_PATH) -> None:
