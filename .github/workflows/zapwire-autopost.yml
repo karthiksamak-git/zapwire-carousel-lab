@@ -1,23 +1,36 @@
 name: Zapwire Auto-Post
 
+# ALWAYS-ON RELAY
+# Each run posts every POST_INTERVAL_MINUTES for ~5h20m, then dispatches the NEXT run
+# itself before exiting. The chain never depends on GitHub's unreliable cron.
+# The cron below is only a backup "reviver" in case the chain is ever broken.
+
 on:
   schedule:
-    # Off-peak every 15 minutes (:07, :22, :37, :52) so even if GitHub drops some ticks,
-    # Zapwire reliably hits 25-40 posts/day (capped safely by MAX_POSTS_PER_24H=40).
-    - cron: "7,22,37,52 * * * *"
-  workflow_dispatch: # Lets you click "Run workflow" manually anytime
+    - cron: "11,41 * * * *"
+  workflow_dispatch:
+    inputs:
+      runtime_minutes:
+        description: "How long this relay run keeps posting before handing off"
+        required: false
+        default: "320"
+      interval_minutes:
+        description: "Minutes between posts"
+        required: false
+        default: "30"
 
 concurrency:
-  group: zapwire-autopost
+  group: zapwire-relay
   cancel-in-progress: false
 
 permissions:
   contents: write
+  actions: write
 
 jobs:
-  publish:
+  relay:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 350
 
     steps:
       - name: Checkout repository
@@ -30,8 +43,7 @@ jobs:
           cache: "pip"
 
       - name: Install Python dependencies
-        run: |
-          pip install -r requirements.txt
+        run: pip install -r requirements.txt
 
       - name: Cache Playwright Chromium
         id: pw-cache
@@ -47,13 +59,21 @@ jobs:
           fi
           playwright install-deps chromium
 
-      - name: Run Zapwire live cycle (cloud render -> Cloudinary -> Instagram)
+      - name: Configure git identity
+        run: |
+          git config user.name "zapwire-bot"
+          git config user.email "zapwire-bot@users.noreply.github.com"
+
+      - name: Run always-on relay (posts every N minutes)
         env:
           DRY_RUN: "false"
           ENABLE_X_PUBLISH: ${{ secrets.ENABLE_X_PUBLISH || 'false' }}
           ENABLE_FB_PUBLISH: "true"
           CLEANUP_LOCAL_RENDERS: "true"
-          MAX_POSTS_PER_24H: "40"
+          MAX_POSTS_PER_24H: "45"
+          POST_INTERVAL_MINUTES: ${{ inputs.interval_minutes || '30' }}
+          RELAY_RUNTIME_MINUTES: ${{ inputs.runtime_minutes || '320' }}
+          PYTHONUNBUFFERED: "1"
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
           CLOUDINARY_CLOUD_NAME: ${{ secrets.CLOUDINARY_CLOUD_NAME }}
@@ -67,16 +87,12 @@ jobs:
           X_OAUTH2_REFRESH_TOKEN: ${{ secrets.X_OAUTH2_REFRESH_TOKEN }}
           X_CLIENT_ID: ${{ secrets.X_CLIENT_ID }}
           X_CLIENT_SECRET: ${{ secrets.X_CLIENT_SECRET }}
-          X_API_KEY: ${{ secrets.X_API_KEY }}
-          X_API_SECRET: ${{ secrets.X_API_SECRET }}
-          X_ACCESS_TOKEN: ${{ secrets.X_ACCESS_TOKEN }}
-          X_ACCESS_SECRET: ${{ secrets.X_ACCESS_SECRET }}
-        run: |
-          python src/main.py --once
+        run: python src/main.py --relay --persist
 
-      - name: Persist dedupe & publish logs
+      - name: Hand off to the next relay run
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          git config user.name "zapwire-bot"
-          git config user.email "zapwire-bot@users.noreply.github.com"
-          git add data/seen_stories.json data/publish_log.jsonl
-          git diff --staged --quiet || (git commit -m "chore: update zapwire logs [skip ci]" && git pull --rebase origin main && git push)
+          gh workflow run zapwire-autopost.yml --repo "${{ github.repository }}" --ref main
+          echo "Next relay run dispatched."

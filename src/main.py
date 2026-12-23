@@ -97,11 +97,67 @@ def run_once(dry_run: bool) -> int:
     return 0
 
 
+def _persist_logs() -> None:
+    """Commit + push dedupe/publish logs after every cycle so state survives runner restarts."""
+    import subprocess
+
+    def git(*args: str) -> int:
+        return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True).returncode
+
+    git("add", "data/seen_stories.json", "data/publish_log.jsonl")
+    if git("diff", "--staged", "--quiet") == 0:
+        return
+    git("commit", "-m", "chore: update zapwire logs [skip ci]")
+    for _ in range(3):
+        git("pull", "--rebase", "origin", "main")
+        if git("push", "origin", "HEAD:main") == 0:
+            print("[PERSIST]    Logs pushed to GitHub.")
+            return
+        time.sleep(5)
+    print("[WARN] Could not push logs this cycle (will retry next cycle).")
+
+
+def run_relay(dry_run: bool, interval_min: float, runtime_min: float, persist: bool) -> int:
+    """Always-on relay: post every `interval_min` until `runtime_min` elapses, then exit so the
+    workflow can hand off to a fresh run (GitHub jobs are capped at 6 hours)."""
+    deadline = time.monotonic() + runtime_min * 60
+    cycle = 0
+    print(f"[RELAY] Starting: every {interval_min} min for {runtime_min} min (dry_run={dry_run})")
+    while True:
+        cycle += 1
+        started = time.monotonic()
+        print(f"\n[RELAY] ===== Cycle {cycle} =====")
+        try:
+            run_once(dry_run=dry_run)
+        except Exception as exc:  # never let one bad story kill the relay
+            import traceback
+            traceback.print_exc()
+            print(f"[ERROR] Cycle {cycle} failed: {exc}")
+        if persist:
+            try:
+                _persist_logs()
+            except Exception as exc:
+                print(f"[WARN] Persist failed: {exc}")
+
+        sleep_s = max(60.0, interval_min * 60 - (time.monotonic() - started))
+        remaining = deadline - time.monotonic()
+        if remaining < sleep_s + 5 * 60:
+            print(f"[RELAY] Runtime window finished after {cycle} cycle(s) — handing off to next run.")
+            return 0
+        print(f"[RELAY] Sleeping {int(sleep_s // 60)} min until next cycle...")
+        sys.stdout.flush()
+        time.sleep(sleep_s)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Zapwire real-time Finance & Tech carousel pipeline")
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--once", action="store_true", help="Run a single poll-render-dispatch cycle")
     group.add_argument("--loop", action="store_true", help="Run continuously on an interval")
+    group.add_argument("--relay", action="store_true", help="Always-on cloud relay (time-boxed, hands off)")
+    parser.add_argument("--interval-min", type=float, default=float(os.getenv("POST_INTERVAL_MINUTES", "30")))
+    parser.add_argument("--runtime-min", type=float, default=float(os.getenv("RELAY_RUNTIME_MINUTES", "320")))
+    parser.add_argument("--persist", action="store_true", help="git commit/push logs after each cycle")
     parser.add_argument("--interval", type=int, default=90, help="Seconds between polls in --loop mode")
     parser.add_argument(
         "--dry-run",
@@ -113,6 +169,9 @@ def main() -> None:
 
     if args.once:
         raise SystemExit(run_once(dry_run=args.dry_run))
+
+    if args.relay:
+        raise SystemExit(run_relay(args.dry_run, args.interval_min, args.runtime_min, args.persist))
 
     print(f"[LOOP] Starting Zapwire pipeline every {args.interval}s (dry_run={args.dry_run})")
     while True:
