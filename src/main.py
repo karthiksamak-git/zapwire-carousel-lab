@@ -132,7 +132,22 @@ def run_relay(dry_run: bool, interval_min: float, runtime_min: float, persist: b
         except Exception as exc:  # never let one bad story kill the relay
             import traceback
             traceback.print_exc()
-            print(f"[ERROR] Cycle {cycle} failed: {exc}")
+            err_str = str(exc)
+            print(f"[ERROR] Cycle {cycle} failed: {err_str}")
+            # Back off immediately on Instagram anti-spam Action Blocked (2207051) so we don't extend the block
+            if "2207051" in err_str or "Action is blocked" in err_str:
+                cooldown_min = int(os.getenv("IG_BLOCK_COOLDOWN_MINUTES", "240"))
+                print(f"[COOLDOWN] Instagram temporary action block detected (2207051). Pausing {cooldown_min} min to let block lift.")
+                if persist:
+                    try:
+                        _persist_logs()
+                    except Exception:
+                        pass
+                sleep_block = min(cooldown_min * 60, max(60.0, deadline - time.monotonic() - 120))
+                if sleep_block > 60:
+                    sys.stdout.flush()
+                    time.sleep(sleep_block)
+                continue
         if persist:
             try:
                 _persist_logs()

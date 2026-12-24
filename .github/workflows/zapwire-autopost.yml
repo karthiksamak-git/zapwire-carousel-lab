@@ -15,9 +15,9 @@ on:
         required: false
         default: "320"
       interval_minutes:
-        description: "Minutes between posts"
+        description: "Minutes between posts (safe warm-up: 90; ramp up once account ages)"
         required: false
-        default: "30"
+        default: "90"
 
 concurrency:
   group: zapwire-relay
@@ -70,9 +70,10 @@ jobs:
           ENABLE_X_PUBLISH: ${{ secrets.ENABLE_X_PUBLISH || 'false' }}
           ENABLE_FB_PUBLISH: "true"
           CLEANUP_LOCAL_RENDERS: "true"
-          MAX_POSTS_PER_24H: "45"
-          POST_INTERVAL_MINUTES: ${{ inputs.interval_minutes || '30' }}
+          MAX_POSTS_PER_24H: "12"
+          POST_INTERVAL_MINUTES: ${{ inputs.interval_minutes || '90' }}
           RELAY_RUNTIME_MINUTES: ${{ inputs.runtime_minutes || '320' }}
+          IG_BLOCK_COOLDOWN_MINUTES: "240"
           PYTHONUNBUFFERED: "1"
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
