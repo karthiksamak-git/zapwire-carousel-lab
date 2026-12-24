@@ -25,8 +25,8 @@ ROOT = Path(__file__).resolve().parent.parent
 SEEN_PATH = ROOT / "data" / "seen_stories.json"
 HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) ZapwireNewsRadar/2.0"}
 
-FRESH_HOURS = 6          # only consider stories published in the last N hours
-SEEN_RETENTION_HOURS = 72
+FRESH_HOURS = 2          # strictly prefer breaking stories published in the last 2 hours
+SEEN_RETENTION_HOURS = 168  # remember posted topics for 7 days so recycled stories are never reposted
 
 # (outlet, feed_url, default_category, authority_weight 1.0–1.5)
 TIER1_FEEDS: list[tuple[str, str, str, float]] = [
@@ -255,7 +255,7 @@ def save_seen(entries: list[dict], path: Path = SEEN_PATH) -> None:
 
 def is_duplicate(story_id: str, title: str, seen: list[dict]) -> bool:
     for item in seen:
-        if item.get("story_id") == story_id or title_overlap_ratio(title, item.get("title", "")) >= 0.6:
+        if item.get("story_id") == story_id or title_overlap_ratio(title, item.get("title", "")) >= 0.45:
             return True
     return False
 
@@ -369,7 +369,8 @@ def _score_cluster(cl: list[dict], now: datetime) -> float:
     coverage = len(outlets)
     newest = max((c["published"] for c in cl if c["published"]), default=now - timedelta(hours=FRESH_HOURS))
     age_h = max((now - newest).total_seconds() / 3600, 0)
-    freshness = max(0.0, 3.0 - age_h * 0.5)  # 3 pts now → 0 at 6 h
+    # Heavy recency priority: brand-new (<30 min) stories get massive boost over 2-hour-old stories
+    freshness = max(0.0, 6.0 - age_h * 2.5)
     authority = max(c["weight"] for c in cl)
     impact = max(_impact_score(f"{c['title']} {c['summary']}") for c in cl)
     has_media = 0.5 if any(c.get("media") for c in cl) else 0.0
@@ -378,16 +379,24 @@ def _score_cluster(cl: list[dict], now: datetime) -> float:
 
 def rank_stories(cands: list[dict]) -> list[list[dict]]:
     now = datetime.now(timezone.utc)
-    fresh_cut = now - timedelta(hours=FRESH_HOURS)
-    filtered = []
-    for c in cands:
-        if not _is_english(c["title"]) or _EXCLUDE_PATTERNS.search(c["title"]):
-            continue
-        if c["published"] and (c["published"] < fresh_cut or c["published"] > now + timedelta(minutes=30)):
-            continue
-        if len(c["title"].split()) < 5:
-            continue
-        filtered.append(c)
+
+    def _filter_window(hours: int) -> list[dict]:
+        fresh_cut = now - timedelta(hours=hours)
+        out = []
+        for c in cands:
+            if not _is_english(c["title"]) or _EXCLUDE_PATTERNS.search(c["title"]):
+                continue
+            # Reject undated items or anything older than the strict freshness window
+            if not c["published"] or c["published"] < fresh_cut or c["published"] > now + timedelta(minutes=30):
+                continue
+            if len(c["title"].split()) < 5:
+                continue
+            out.append(c)
+        return out
+
+    filtered = _filter_window(FRESH_HOURS)
+    if not filtered:
+        filtered = _filter_window(4)
     clusters = _cluster(filtered)
     clusters.sort(key=lambda cl: _score_cluster(cl, now), reverse=True)
     return clusters

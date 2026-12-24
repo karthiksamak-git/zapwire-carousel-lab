@@ -134,8 +134,8 @@ def run_relay(dry_run: bool, interval_min: float, runtime_min: float, persist: b
             traceback.print_exc()
             err_str = str(exc)
             print(f"[ERROR] Cycle {cycle} failed: {err_str}")
-            # Back off immediately on Instagram anti-spam Action Blocked (2207051) so we don't extend the block
-            if "2207051" in err_str or "Action is blocked" in err_str:
+            # Back off immediately on Instagram anti-spam / API block (2207051 or 5258005)
+            if any(k in err_str for k in ("2207051", "5258005", "Action is blocked", "API access blocked")):
                 cooldown_min = int(os.getenv("IG_BLOCK_COOLDOWN_MINUTES", "240"))
                 print(f"[COOLDOWN] Instagram temporary action block detected (2207051). Pausing {cooldown_min} min to let block lift.")
                 if persist:
